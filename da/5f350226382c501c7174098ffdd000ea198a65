@@ -1,0 +1,21 @@
+pkg/resources/process/group.go
+  s_2865bf774cce10::t_35e9f114fa3fbc 1-103
+pkg/resources/process/group_test.go
+  s_2865bf774cce10::t_32ce189300cada 1-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "da5f350226382c501c7174098ffdd000ea198a65",
+  "prompts": {},
+  "sessions": {
+    "s_2865bf774cce10": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ses_d764122b0ffeTrzBgENI71Pvcp",
+        "model": "unknown"
+      },
+      "human_author": "gdraganic <goran@daytona.io>"
+    }
+  }
+}
