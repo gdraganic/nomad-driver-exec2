@@ -877,6 +877,9 @@ func Test_doFingerprint_normal(t *testing.T) {
 		UnveilByTask:   true,
 		UnveilDefaults: true,
 		AllowCaps:      []string{"net_bind_service", "chown"},
+
+		RestrictAddressFamilies: []string{"AF_UNIX", "AF_INET"},
+		RestrictNamespaces:      true,
 	}
 	fp := p.doFingerprint(exec.LookPath)
 
@@ -886,6 +889,9 @@ func Test_doFingerprint_normal(t *testing.T) {
 		"driver.exec2.unveil.tasks":    dstructs.NewBoolAttribute(true),
 		"driver.exec2.unveil.defaults": dstructs.NewBoolAttribute(true),
 		"driver.exec2.caps.allowlist":  dstructs.NewStringAttribute("net_bind_service,chown"),
+
+		"driver.exec2.restrict_address_families": dstructs.NewStringAttribute("AF_UNIX,AF_INET"),
+		"driver.exec2.restrict_namespaces":       dstructs.NewBoolAttribute(true),
 	}, fp.Attributes)
 }
 
