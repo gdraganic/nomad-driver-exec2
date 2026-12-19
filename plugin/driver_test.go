@@ -534,6 +534,56 @@ func TestFunctional_cases(t *testing.T) {
 			exp:            &drivers.ExitResult{ExitCode: 0},
 			stdoutRe:       regexp.MustCompile(`CapAmb:\s+0000000000000000`),
     },
+		// every task, root included, holds exactly cap_add less cap_drop, in
+		// its permitted, effective, bounding and ambient sets: a root task
+		// does not keep the capabilities it did not ask for, and no task can
+		// regain one by executing a binary. CAP_NET_BIND_SERVICE is bit 10.
+		{
+			name:           "root task without cap_add holds no capabilities",
+			user:           "root",
+			command:        "grep",
+			args:           []string{"-E", "^Cap(Prm|Eff|Bnd|Amb):", "/proc/self/status"},
+			unveilDefaults: true,
+			unveilPaths:    []string{"r:/proc"},
+			allowCaps:      []string{"net_bind_service"},
+			exp:            &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:       capsRe("0000000000000000"),
+		},
+		{
+			name:           "root task with cap_add holds only that capability",
+			user:           "root",
+			command:        "grep",
+			args:           []string{"-E", "^Cap(Prm|Eff|Bnd|Amb):", "/proc/self/status"},
+			unveilDefaults: true,
+			unveilPaths:    []string{"r:/proc"},
+			allowCaps:      []string{"net_bind_service"},
+			capAdd:         []string{"net_bind_service"},
+			exp:            &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:       capsRe("0000000000000400"),
+		},
+		{
+			name:           "non-root task without cap_add holds no capabilities",
+			user:           "nomad-80000",
+			command:        "grep",
+			args:           []string{"-E", "^Cap(Prm|Eff|Bnd|Amb):", "/proc/self/status"},
+			unveilDefaults: true,
+			unveilPaths:    []string{"r:/proc"},
+			allowCaps:      []string{"net_bind_service"},
+			exp:            &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:       capsRe("0000000000000000"),
+		},
+		{
+			name:           "non-root task with cap_add holds only that capability",
+			user:           "nomad-80000",
+			command:        "grep",
+			args:           []string{"-E", "^Cap(Prm|Eff|Bnd|Amb):", "/proc/self/status"},
+			unveilDefaults: true,
+			unveilPaths:    []string{"r:/proc"},
+			allowCaps:      []string{"net_bind_service"},
+			capAdd:         []string{"net_bind_service"},
+			exp:            &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:       capsRe("0000000000000400"),
+		},
 		// cwd is the task directory (not in a veiled parent path)
 		{
 			name:           "cwd is task dir",
@@ -754,6 +804,12 @@ func TestFunctional_cases(t *testing.T) {
 			checkLogs(t, task, tc.stdoutRe, tc.stderrRe)
 		})
 	}
+}
+
+// capsRe matches the CapPrm, CapEff, CapBnd and CapAmb lines of
+// /proc/self/status, in that order, each with the given mask.
+func capsRe(mask string) *regexp.Regexp {
+	return regexp.MustCompile(`CapPrm:\s+` + mask + `\nCapEff:\s+` + mask + `\nCapBnd:\s+` + mask + `\nCapAmb:\s+` + mask)
 }
 
 func checkLogs(t *testing.T, task *drivers.TaskConfig, outRe, errRe *regexp.Regexp) {

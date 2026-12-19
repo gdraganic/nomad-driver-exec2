@@ -256,7 +256,9 @@ config {
 
   - `cap_add` - (optional) - A list of Linux capability names to add as ambient
   capabilities for the task process. The effective capability set starts empty;
-  `cap_add` adds to it. Each name must be present in the operator's `allow_caps`
+  `cap_add` adds to it. This holds for every task user, root included: a root
+  task without `cap_add` has no capabilities. The bounding set is limited to
+  the same capabilities, so a task cannot regain others by executing a binary. Each name must be present in the operator's `allow_caps`
   plugin config or the task is rejected at start time. Capability names are
   case-insensitive and accept all common formats (`net_bind_service`,
   `NET_BIND_SERVICE`, `CAP_NET_BIND_SERVICE`). Defaults to `[]`.

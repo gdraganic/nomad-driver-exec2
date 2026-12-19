@@ -202,15 +202,20 @@ func setupMounts(mounts []Mount) error {
 	return nil
 }
 
-// dropPrivileges conditionally drops uid/gid and adds the given capabilities
-// to the ambient set of the shim process so they can be passed to the task process.
+// dropPrivileges sets the task's user and leaves it exactly the given
+// capabilities, whoever the user is: a root task starts with none, like any
+// other, and gets only what cap_add (less cap_drop) grants.
 //
-// This collapses the four cases into one function:
-//
-//	uid=0,  caps=[]  → 0 syscalls  (nothing to do)
-//	uid=0,  caps=[…] → steps 4–6  (NO_NEW_PRIVS + CAPSET + AMBIENT_RAISE)
-//	uid≠0,  caps=[]  → steps 2–3  (setresgid + setresuid only)
-//	uid≠0,  caps=[…] → steps 1–7  (full sequence; KEEPCAPS preserves permitted across setresuid)
+//  1. drop every other capability from the bounding set, so that not even a
+//     root task can regain one by executing a binary; this needs
+//     CAP_SETPCAP, which the shim still holds
+//  2. PR_SET_KEEPCAPS when a non-root task keeps capabilities, so they
+//     survive the uid change
+//  3. setresgid, setresuid for a non-root task
+//  4. NO_NEW_PRIVS, then capset to exactly the task's capabilities (for a
+//     root task with none, this is what empties its sets)
+//  5. raise each as ambient so it survives the exec() of the task
+//  6. clear PR_SET_KEEPCAPS again
 func dropPrivileges(uid, gid int, caps []uintptr) error {
 	// All syscalls below are per-thread on Linux (setresuid, setresgid, capset,
 	// prctl). Lock this goroutine to its OS thread so the Go scheduler cannot
@@ -219,18 +224,34 @@ func dropPrivileges(uid, gid int, caps []uintptr) error {
 	runtime.LockOSThread()
 
 	needDrop := uid != 0      // uid/gid transition only needed for non-root tasks
-	needCaps := len(caps) > 0 // cap management only needed when caps are requested
+	needCaps := len(caps) > 0 // capabilities to keep across that transition
 
-	// step 1: keep permitted caps across the uid transition; only needed when
-	// both a uid drop AND capability raising are required — if we stay root,
-	// permitted is already full; if no caps are requested, KEEPCAPS is irrelevant
+	// step 1: limit the bounding set to the task's capabilities
+	last, err := capabilities.LastCap()
+	if err != nil {
+		return fmt.Errorf("find the highest capability: %w", err)
+	}
+	keep := make(map[uintptr]bool, len(caps))
+	for _, c := range caps {
+		keep[c] = true
+	}
+	for c := uintptr(0); c <= last; c++ {
+		if keep[c] {
+			continue
+		}
+		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, unix.PR_CAPBSET_DROP, c, 0); errno != 0 {
+			return fmt.Errorf("prctl PR_CAPBSET_DROP %d: %w", c, errno)
+		}
+	}
+
+	// step 2: keep permitted caps across the uid transition
 	if needDrop && needCaps {
 		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, unix.PR_SET_KEEPCAPS, 1, 0); errno != 0 {
 			return fmt.Errorf("prctl PR_SET_KEEPCAPS=1: %w", errno)
 		}
 	}
 
-	// steps 2+3: drop group and user id; only needed for non-root tasks
+	// step 3: drop group and user id; only needed for non-root tasks
 	if needDrop {
 		// group must be dropped before uid (dropping uid first would lose CAP_SETGID)
 		if _, _, errno := syscall.RawSyscall(syscall.SYS_SETRESGID, uintptr(gid), uintptr(gid), uintptr(gid)); errno != 0 {
@@ -241,18 +262,15 @@ func dropPrivileges(uid, gid int, caps []uintptr) error {
 		}
 	}
 
-	// steps 4–6: manage capabilities when any were requested.
-	if needCaps {
-		// step 4: prevent privilege re-escalation via setuid binaries or file
-		// capabilities on exec; sufficient on its own to block all exec-time
-		// escalation vectors, making bounding-set restriction unnecessary.
+	// step 4: set exactly the task's capabilities. A non-root task without
+	// any lost them all in setresuid; a root task still holds every one.
+	if needCaps || !needDrop {
+		// prevent privilege re-escalation via setuid binaries or file
+		// capabilities on exec
 		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0); errno != 0 {
 			return fmt.Errorf("prctl PR_SET_NO_NEW_PRIVS: %w", errno)
 		}
 
-		// step 5: restore caps in permitted/effective/inheritable then raise as
-		// ambient so they survive into the task process via exec().
-		// For root the permitted set is already full so CAPSET works without KEEPCAPS.
 		hdr := capHdr{version: 0x20080522} // _LINUX_CAPABILITY_VERSION_3
 		data := [2]capData{}
 		for _, c := range caps {
@@ -270,7 +288,7 @@ func dropPrivileges(uid, gid int, caps []uintptr) error {
 			return fmt.Errorf("capset: %w", errno)
 		}
 
-		// step 6: raise each cap as ambient so it is inherited across exec().
+		// step 5: raise each cap as ambient so it is inherited across exec().
 		for _, c := range caps {
 			if _, _, errno := syscall.RawSyscall6(syscall.SYS_PRCTL,
 				unix.PR_CAP_AMBIENT,
@@ -282,7 +300,7 @@ func dropPrivileges(uid, gid int, caps []uintptr) error {
 		}
 	}
 
-	// step 7: clear KEEPCAPS — mirrors step 1; only set when needDrop && needCaps
+	// step 6: clear KEEPCAPS, mirroring step 2
 	if needDrop && needCaps {
 		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, unix.PR_SET_KEEPCAPS, 0, 0); errno != 0 {
 			return fmt.Errorf("prctl PR_SET_KEEPCAPS=0: %w", errno)

@@ -63,3 +63,9 @@ func Resolve(names []string) ([]uintptr, error) {
 func NormalizeCap(name string) string {
 	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "cap_")
 }
+
+// LastCap returns the highest capability the running kernel supports.
+func LastCap() (uintptr, error) {
+	c, err := capability.LastCap()
+	return uintptr(c), err
+}

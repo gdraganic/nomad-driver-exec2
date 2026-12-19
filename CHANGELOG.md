@@ -1,5 +1,9 @@
 ## UNRELEASED
 
+BREAKING CHANGES:
+
+* A task running as root now holds only the capabilities `cap_add` (less `cap_drop`) grants, as the documentation describes; it used to keep every capability when it asked for none. Every task's bounding set is limited to its capabilities. Root tasks that relied on implicit capabilities must list them in `cap_add` and the operator's `allow_caps`. [[GH-XXX](https://github.com/hashicorp/nomad-driver-exec2/pull/XXX)]
+
 SECURITY:
 
 * deps: Update `go.opentelemetry.io/otel` to v1.47.0 (CVE-2026-128085, CVE-2026-128086) [[GH-129](https://github.com/hashicorp/nomad-driver-exec2/pull/129)]
