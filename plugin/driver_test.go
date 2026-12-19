@@ -157,6 +157,9 @@ func TestFunctional_cases(t *testing.T) {
 		capDrop []string
 		workDir string // relative or absolute path; empty defaults to NOMAD_TASK_DIR
 
+		restrictFamilies   []string
+		restrictNamespaces bool
+
 		// volume mount config; when mount is true a temporary host source
 		// directory containing a "data.txt" file is created and bind-mounted to
 		// <task-dir-parent>/mnt. The command is set to read (or, with
@@ -170,6 +173,9 @@ func TestFunctional_cases(t *testing.T) {
 		unveilByTask   bool
 		unveilPaths    []string
 		allowCaps      []string
+
+		driverRestrictFamilies   []string
+		driverRestrictNamespaces bool
 
 		// expectations
 		exp      *drivers.ExitResult
@@ -534,6 +540,68 @@ func TestFunctional_cases(t *testing.T) {
 			exp:            &drivers.ExitResult{ExitCode: 0},
 			stdoutRe:       regexp.MustCompile(`CapAmb:\s+0000000000000000`),
     },
+		// seccomp: restrict_address_families and restrict_namespaces. Each
+		// probe fails differently without the filter (netlink is open to any
+		// user; setns(-1) is EBADF).
+		{
+			name:                   "driver restrict_address_families refuses netlink",
+			user:                   "nomad-85000",
+			command:                "python3",
+			args:                   []string{"-c", sockProbe},
+			unveilDefaults:         true,
+			driverRestrictFamilies: []string{"AF_UNIX", "AF_INET", "AF_INET6"},
+			exp:                    &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:               regexp.MustCompile(`inet=ok unix=ok netlink=EAFNOSUPPORT`),
+		},
+		{
+			name:                   "task narrows restrict_address_families",
+			user:                   "nomad-85000",
+			command:                "python3",
+			args:                   []string{"-c", sockProbe},
+			unveilDefaults:         true,
+			driverRestrictFamilies: []string{"AF_UNIX", "AF_INET", "AF_INET6"},
+			restrictFamilies:       []string{"unix"},
+			exp:                    &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:               regexp.MustCompile(`inet=EAFNOSUPPORT unix=ok netlink=EAFNOSUPPORT`),
+		},
+		{
+			name:                   "task cannot widen restrict_address_families",
+			user:                   "nomad-85000",
+			command:                "python3",
+			args:                   []string{"-c", sockProbe},
+			unveilDefaults:         true,
+			driverRestrictFamilies: []string{"AF_UNIX"},
+			restrictFamilies:       []string{"AF_UNIX", "AF_NETLINK"},
+			exp:                    nil, // StartTask fails
+		},
+		{
+			name:           "no restriction, no filter",
+			user:           "nomad-85000",
+			command:        "python3",
+			args:           []string{"-c", sockProbe},
+			unveilDefaults: true,
+			exp:            &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:       regexp.MustCompile(`inet=ok unix=ok netlink=ok`),
+		},
+		{
+			name:               "task restrict_namespaces refuses setns and unshare",
+			user:               "nomad-85000",
+			command:            "python3",
+			args:               []string{"-c", nsProbe},
+			unveilDefaults:     true,
+			restrictNamespaces: true,
+			exp:                &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:           regexp.MustCompile(`setns=EPERM unshare_user=EPERM`),
+		},
+		{
+			name:           "without restrict_namespaces setns is EBADF",
+			user:           "nomad-85000",
+			command:        "python3",
+			args:           []string{"-c", nsProbe},
+			unveilDefaults: true,
+			exp:            &drivers.ExitResult{ExitCode: 0},
+			stdoutRe:       regexp.MustCompile(`setns=EBADF`),
+		},
 		// cwd is the task directory (not in a veiled parent path)
 		{
 			name:           "cwd is task dir",
@@ -664,10 +732,12 @@ func TestFunctional_cases(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			pluginConfig := &Config{
-				UnveilDefaults: tc.unveilDefaults,
-				UnveilByTask:   tc.unveilByTask,
-				UnveilPaths:    tc.unveilPaths,
-				AllowCaps:      tc.allowCaps,
+				UnveilDefaults:          tc.unveilDefaults,
+				UnveilByTask:            tc.unveilByTask,
+				UnveilPaths:             tc.unveilPaths,
+				AllowCaps:               tc.allowCaps,
+				RestrictAddressFamilies: tc.driverRestrictFamilies,
+				RestrictNamespaces:      tc.driverRestrictNamespaces,
 			}
 
 			allocID := uuid.Generate()
@@ -693,6 +763,9 @@ func TestFunctional_cases(t *testing.T) {
 				CapAdd:  tc.capAdd,
 				CapDrop: tc.capDrop,
 				WorkDir: tc.workDir,
+
+				RestrictAddressFamilies: tc.restrictFamilies,
+				RestrictNamespaces:      tc.restrictNamespaces,
 			}
 
 			// set up a bind mount from a temporary host directory to a target
@@ -876,6 +949,24 @@ func Test_tools(t *testing.T) {
 
 // TestSetConfig_AllowCaps_Validation verifies that SetConfig rejects unknown
 // capability names in the allow_caps plugin configuration.
+func TestSetConfig_Restrict_Validation(t *testing.T) {
+	ci.Parallel(t)
+
+	setConfig := func(c *Config) error {
+		p := New(testlog.HCLogger(t)).(*Plugin)
+		bc := &base.Config{AgentConfig: &base.AgentConfig{Driver: &base.ClientDriverConfig{
+			Topology: structs.MockWorkstationTopology(),
+		}}}
+		must.NoError(t, base.MsgPackEncode(&bc.PluginConfig, c))
+		return p.SetConfig(bc)
+	}
+
+	must.NoError(t, setConfig(&Config{RestrictAddressFamilies: []string{"AF_UNIX", "inet"}, RestrictNamespaces: true}))
+	must.NoError(t, setConfig(&Config{RestrictAddressFamilies: []string{"none"}}))
+	must.ErrorContains(t, setConfig(&Config{RestrictAddressFamilies: []string{"AF_UNIX", "AF_NOPE"}}), `unknown address family "AF_NOPE"`)
+	must.ErrorContains(t, setConfig(&Config{RestrictAddressFamilies: []string{"none", "AF_UNIX"}}), "must be the only")
+}
+
 func TestSetConfig_AllowCaps_Validation(t *testing.T) {
 	ci.Parallel(t)
 
@@ -1112,3 +1203,23 @@ func TestFunctional_TaskStats_RSS(t *testing.T) {
 		t.Fatal("timed out waiting for task stats")
 	}
 }
+
+// sockProbe prints which socket families the task may create.
+const sockProbe = `import errno, socket
+def probe(family, kind):
+    try:
+        socket.socket(family, kind).close()
+        return "ok"
+    except OSError as e:
+        return errno.errorcode[e.errno]
+print("inet=" + probe(socket.AF_INET, socket.SOCK_STREAM),
+      "unix=" + probe(socket.AF_UNIX, socket.SOCK_STREAM),
+      "netlink=" + probe(socket.AF_NETLINK, socket.SOCK_RAW))`
+
+// nsProbe prints how setns(-1, 0) and unshare(CLONE_NEWUSER) fail.
+const nsProbe = `import ctypes, errno
+libc = ctypes.CDLL(None, use_errno=True)
+def probe(rc):
+    return "ok" if rc == 0 else errno.errorcode[ctypes.get_errno()]
+print("setns=" + probe(libc.setns(-1, 0)),
+      "unshare_user=" + probe(libc.unshare(0x10000000)))`

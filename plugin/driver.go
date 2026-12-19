@@ -20,6 +20,7 @@ import (
 	set "github.com/hashicorp/go-set/v2"
 	caps "github.com/hashicorp/nomad-driver-exec2/pkg/capabilities"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/resources"
+	"github.com/hashicorp/nomad-driver-exec2/pkg/seccomp"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/shim"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/task"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/util"
@@ -104,6 +105,15 @@ func (p *Plugin) SetConfig(c *base.Config) error {
 		}
 	}
 
+	// validate the seccomp restrictions every task gets
+	operator, err := seccomp.Merge(config.RestrictAddressFamilies, nil, config.RestrictNamespaces, false)
+	if err != nil {
+		return err
+	}
+	if operator.Active() && !seccomp.Supported() {
+		return fmt.Errorf("restrict_address_families and restrict_namespaces: %w", seccomp.ErrUnsupportedArch)
+	}
+
 	// Set the decoded config object
 	p.config = &config
 
@@ -185,6 +195,9 @@ func (p *Plugin) doFingerprint(find lookupFunc) *drivers.Fingerprint {
 			"driver.exec2.unveil.tasks":    structs.NewBoolAttribute(p.config.UnveilByTask),
 			"driver.exec2.unveil.defaults": structs.NewBoolAttribute(p.config.UnveilDefaults),
 			"driver.exec2.caps.allowlist":  structs.NewStringAttribute(strings.Join(p.config.AllowCaps, ",")),
+
+			"driver.exec2.restrict_address_families": structs.NewStringAttribute(strings.Join(p.config.RestrictAddressFamilies, ",")),
+			"driver.exec2.restrict_namespaces":       structs.NewBoolAttribute(p.config.RestrictNamespaces),
 		},
 	}
 }
@@ -695,6 +708,18 @@ func (p *Plugin) setOptions(driverTaskConfig *drivers.TaskConfig) (*shim.Options
 		}
 	}
 
+	// The seccomp filter: the operator's restrictions, narrowed by the task's.
+	filter, err := seccomp.Merge(
+		p.config.RestrictAddressFamilies, taskConfig.RestrictAddressFamilies,
+		p.config.RestrictNamespaces, taskConfig.RestrictNamespaces,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if filter.Active() && !seccomp.Supported() {
+		return nil, fmt.Errorf("restrict_address_families and restrict_namespaces: %w", seccomp.ErrUnsupportedArch)
+	}
+
 	return &shim.Options{
 		Command:      taskConfig.Command,
 		Arguments:    taskConfig.Args,
@@ -703,6 +728,7 @@ func (p *Plugin) setOptions(driverTaskConfig *drivers.TaskConfig) (*shim.Options
 		Capabilities: effectiveCaps.Slice(),
 		WorkDir:      taskConfig.WorkDir,
 		Mounts:       mounts,
+		Seccomp:      filter,
 	}, nil
 }
 

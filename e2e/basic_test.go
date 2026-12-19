@@ -324,6 +324,17 @@ func TestBasic_Ignore(t *testing.T) {
 	must.StrContains(t, stopOutput, `finished with status "complete"`)
 }
 
+func TestBasic_Restrict(t *testing.T) {
+	ctx := setup(t)
+	defer purge(t, ctx, "restrict")()
+
+	_ = run(t, ctx, "nomad", "job", "run", "./jobs/restrict.hcl")
+	wait(t, ctx, "restrict")
+
+	output := logs2(t, ctx, "restrict", "probe")
+	must.StrContains(t, output, "inet=ok netlink=EAFNOSUPPORT setns=EPERM")
+}
+
 func TestBasic_Resources(t *testing.T) {
 	ctx := setup(t)
 	defer purge(t, ctx, "resources")()

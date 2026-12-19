@@ -1,5 +1,9 @@
 ## UNRELEASED
 
+FEATURES:
+
+* Added `restrict_address_families` and `restrict_namespaces` (plugin config, and task config to narrow them): a seccomp filter limiting the socket address families a task may create and forbidding it to create or join namespaces, modeled on systemd's `RestrictAddressFamilies=` and `RestrictNamespaces=`. [[GH-XXX](https://github.com/hashicorp/nomad-driver-exec2/pull/XXX)]
+
 SECURITY:
 
 * deps: Update `go.opentelemetry.io/otel` to v1.47.0 (CVE-2026-128085, CVE-2026-128086) [[GH-129](https://github.com/hashicorp/nomad-driver-exec2/pull/129)]

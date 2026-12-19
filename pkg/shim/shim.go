@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/go-set/v2"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/resources"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/resources/process"
+	"github.com/hashicorp/nomad-driver-exec2/pkg/seccomp"
 	"github.com/hashicorp/nomad/helper/users/dynamic"
 	"github.com/hashicorp/nomad/plugins/drivers"
 	"golang.org/x/sys/unix"
@@ -34,6 +35,7 @@ type Options struct {
 	Capabilities   []string
 	WorkDir        string  // working directory for the task; defaults to TaskDir
 	Mounts         []Mount // bind mounts to set up inside the task mount namespace
+	Seccomp        seccomp.Policy // seccomp filter installed before the task starts
 }
 
 // Mount describes a single bind mount to establish inside the task's private mount namespace before the task command is executed.
@@ -399,6 +401,7 @@ func (e *exe) shimConfig(uid, gid int) *ShimConfig {
 		Command:      e.opts.Command,
 		Arguments:    e.opts.Arguments,
 		Mounts:       e.opts.Mounts, 
+		Seccomp:      e.opts.Seccomp,
 	}
 }
 

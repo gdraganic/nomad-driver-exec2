@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/hashicorp/nomad-driver-exec2/pkg/capabilities"
+	"github.com/hashicorp/nomad-driver-exec2/pkg/seccomp"
 	"github.com/hashicorp/nomad-driver-exec2/pkg/util"
 	"github.com/hashicorp/nomad/helper/subproc"
 )
@@ -134,6 +135,13 @@ func init() {
 		// set of given filepaths
 		if err := lockdown(paths); err != nil {
 			debug("unable to lockdown: %v", err)
+			return subproc.ExitFailure
+		}
+
+		// restrict socket address families and namespaces (seccomp); the
+		// filter covers every thread of this process, and the task inherits it
+		if err := seccomp.Install(cfg.Seccomp); err != nil {
+			debug("unable to install the seccomp filter: %v", err)
 			return subproc.ExitFailure
 		}
 

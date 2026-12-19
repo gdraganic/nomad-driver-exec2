@@ -106,6 +106,24 @@ in the task definition of an `exec2` task.
 Similar to `exec` and other container runtimes, `exec2` makes use of cgroups
 for limiting the amount of CPU and RAM a task may consume.
 
+#### Socket Families and Namespaces
+
+Landlock does not cover sockets or namespaces. An operator, or a task for
+itself, can restrict both with a seccomp filter, modeled on systemd's
+`RestrictAddressFamilies=` and `RestrictNamespaces=`:
+
+- `restrict_address_families`: `socket(2)` and `socketpair(2)` succeed only
+  for the listed address families and fail with `EAFNOSUPPORT` otherwise.
+  Already open sockets, and sockets passed in, are not affected.
+- `restrict_namespaces`: `unshare(2)` and `clone(2)` fail with `EPERM` when
+  asked for a new namespace, `setns(2)` fails with `EPERM`, and `clone3(2)`
+  fails with `ENOSYS`, because its flags cannot be inspected (glibc then falls
+  back to `clone(2)`).
+
+With either set, a system call made through a foreign ABI (i386 or x32 on
+amd64) kills the task, as it would bypass the filter. The filter is
+installed for amd64 and arm64.
+
 ### Configuration
 
 #### Plugin Configuration
@@ -185,6 +203,9 @@ plugin "nomad-driver-exec2" {
     unveil_paths    = []
     unveil_by_task  = false
     allow_caps      = ["net_bind_service", "chown", "kill", ...]
+
+    restrict_address_families = ["AF_UNIX", "AF_INET", "AF_INET6"]
+    restrict_namespaces       = true
   }
 }
 ```
@@ -219,6 +240,14 @@ plugin "nomad-driver-exec2" {
   The default set is:
   `audit_write`, `chown`, `dac_override`, `fowner`, `fsetid`, `kill`, `mknod`,
   `net_bind_service`, `setfcap`, `setgid`, `setpcap`, `setuid`, `sys_chroot`.
+
+  - `restrict_address_families` - (default: unrestricted) - the socket address
+  families every task on this node may create (see "Socket Families and
+  Namespaces"). Names are case-insensitive, with or without the `AF_` prefix;
+  `["none"]` allows none. A task may narrow this list, never widen it.
+
+  - `restrict_namespaces` - (default: `false`) - forbid every task on this
+  node to create or join namespaces. A task cannot lift it.
 
 #### Task Configuration
 
@@ -284,6 +313,19 @@ config {
   work_dir = "${NOMAD_ALLOC_DIR}"
   ```
 
+  - `restrict_address_families` - (optional) - the socket address families
+  the task may create. Within the operator's `restrict_address_families`, if
+  set: listing a family outside it fails the task's start.
+
+  - `restrict_namespaces` - (optional) - forbid the task to create or join
+  namespaces.
+
+  ```hcl
+  # a service that needs TCP/UDP and unix sockets, and no namespaces
+  restrict_address_families = ["AF_UNIX", "AF_INET", "AF_INET6"]
+  restrict_namespaces       = true
+  ```
+
 ##### cpu
 
 Tasks can be limited in CPU resources by setting the `cpu` or `cores` values
@@ -315,6 +357,8 @@ can be used as constraints when authoring jobs.
 driver.exec2.unveil.defaults    = true
 driver.exec2.unveil.tasks       = true
 driver.exec2.caps.allowlist     = audit_write,chown,dac_override,fowner,fsetid,kill,mknod,net_bind_service,setfcap,setgid,setpcap,setuid,sys_chroot
+driver.exec2.restrict_address_families = AF_UNIX,AF_INET,AF_INET6
+driver.exec2.restrict_namespaces       = true
 ```
 
 ### Install

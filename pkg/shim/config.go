@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/hashicorp/nomad-driver-exec2/pkg/seccomp"
 )
 
 // configVersion is the current version of the ShimConfig format.
@@ -53,6 +55,10 @@ type ShimConfig struct {
 
 	// Mounts is the list of bind mounts.
 	Mounts []Mount `json:"mounts"`
+
+	// Seccomp is the seccomp filter policy installed before the task starts.
+	// Its zero value installs no filter.
+	Seccomp seccomp.Policy `json:"seccomp"`
 }
 
 // write marshals the config as JSON and atomically writes it into taskDir as

@@ -61,6 +61,11 @@ var driverConfigSpec = hclspec.NewObject(map[string]*hclspec.Spec{
 		hclspec.NewAttr("allow_caps", "list(string)", false),
 		hclspec.NewLiteral(allowCapsDefault),
 	),
+	"restrict_address_families": hclspec.NewAttr("restrict_address_families", "list(string)", false),
+	"restrict_namespaces": hclspec.NewDefault(
+		hclspec.NewAttr("restrict_namespaces", "bool", false),
+		hclspec.NewLiteral("false"),
+	),
 })
 
 // taskConfigSpec is the HCL configuration set for the task on the jobspec
@@ -72,6 +77,9 @@ var taskConfigSpec = hclspec.NewObject(map[string]*hclspec.Spec{
 	"cap_add":       hclspec.NewAttr("cap_add", "list(string)", false),
 	"cap_drop":      hclspec.NewAttr("cap_drop", "list(string)", false),
 	"work_dir":      hclspec.NewAttr("work_dir", "string", false),
+
+	"restrict_address_families": hclspec.NewAttr("restrict_address_families", "list(string)", false),
+	"restrict_namespaces":       hclspec.NewAttr("restrict_namespaces", "bool", false),
 })
 
 var capabilities = &drivers.Capabilities{
@@ -95,6 +103,11 @@ type Config struct {
 	UnveilPaths    []string `codec:"unveil_paths"`
 	UnveilByTask   bool     `codec:"unveil_by_task"`
 	AllowCaps      []string `codec:"allow_caps"`
+
+	// RestrictAddressFamilies and RestrictNamespaces apply to every task
+	// (seccomp); a task may only narrow them.
+	RestrictAddressFamilies []string `codec:"restrict_address_families"`
+	RestrictNamespaces      bool     `codec:"restrict_namespaces"`
 }
 
 // TaskConfig represents the exec2 driver task configuration that gets set in
@@ -107,4 +120,7 @@ type TaskConfig struct {
 	CapAdd      []string `codec:"cap_add"`
 	CapDrop     []string `codec:"cap_drop"`
 	WorkDir     string   `codec:"work_dir"`
+
+	RestrictAddressFamilies []string `codec:"restrict_address_families"`
+	RestrictNamespaces      bool     `codec:"restrict_namespaces"`
 }

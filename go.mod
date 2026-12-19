@@ -13,6 +13,7 @@ require (
 	github.com/moby/sys/capability v0.5.0
 	github.com/shoenig/go-landlock v1.3.1
 	github.com/shoenig/test v1.13.2
+	golang.org/x/net v0.62.0
 	golang.org/x/sys v0.49.0
 	oss.indeed.com/go/libtime v1.6.0
 )
@@ -152,7 +153,6 @@ require (
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 	golang.org/x/mod v0.41.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
