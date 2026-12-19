@@ -1,0 +1,28 @@
+pkg/seccomp/filter_linux_test.go
+  s_2865bf774cce10::t_c9844709ce0ed8 1-226
+pkg/seccomp/policy_test.go
+  s_2865bf774cce10::t_c8a19be240ee82 1-101
+pkg/seccomp/filter_linux.go
+  s_2865bf774cce10::t_32da15100667c7 1-171
+pkg/seccomp/policy.go
+  s_2865bf774cce10::t_b876785587a8b8 1-154,159-164
+  s_2865bf774cce10::t_82732058890cbc 155-158
+pkg/seccomp/install_linux.go
+  s_2865bf774cce10::t_1aef2b9b40bd64 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "858102e52efac1eb5c673447fbcfb4fc4a47252b",
+  "prompts": {},
+  "sessions": {
+    "s_2865bf774cce10": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ses_d764122b0ffeTrzBgENI71Pvcp",
+        "model": "unknown"
+      },
+      "human_author": "gdraganic <goran@daytona.io>"
+    }
+  }
+}
